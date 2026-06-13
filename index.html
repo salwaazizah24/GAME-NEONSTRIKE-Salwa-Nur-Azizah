@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEON STRIKE 3D</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #ffe6f2; font-family: 'Segoe UI', sans-serif; cursor: crosshair; user-select: none; }
+        #ui { position: absolute; top: 20px; left: 20px; font-size: 24px; font-weight: 900; color: #ff00aa; text-shadow: 0 0 10px rgba(255,0,170,0.5); z-index: 100; display: none; }
+        #hi { font-size: 14px; color: #fff; display: block; opacity: 0.8; }
+        #speed-panel { position: absolute; bottom: 20px; left: 20px; background: rgba(255,255,255,0.7); padding: 10px; border-radius: 8px; display: none; gap: 10px; border: 1px solid #ff00aa; z-index: 100; }
+        .btn-speed { padding: 8px 15px; font-weight: bold; border-radius: 5px; cursor: pointer; border: none; font-size: 14px; color: white; }
+        #btn-fast { background: #ff00aa; box-shadow: 0 3px 0 #990066; }
+        #btn-slow { background: #00ccff; box-shadow: 0 3px 0 #0088cc; }
+        #btn-color { position: absolute; bottom: 20px; right: 20px; background: #fff; color: #ff00aa; border: 2px solid #ff00aa; padding: 10px 15px; font-weight: bold; border-radius: 8px; cursor: pointer; z-index: 100; display: none; }
+        #kontrol { position: absolute; top: 20px; right: 20px; background: rgba(255, 255, 255, 0.85); padding: 10px 15px; border-radius: 8px; border: 2px solid #ff00aa; font-size: 12px; font-weight: bold; color: #ff00aa; z-index: 100; display: none; }
+        #over { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); background: rgba(255, 0, 170, 0.95); color: #fff; padding: 30px 50px; border-radius: 15px; display: none; text-align: center; border: 3px solid #fff; z-index: 200; }
+        .btn-main { background: white; color: #ff00aa; border: none; padding: 12px 30px; font-weight: bold; border-radius: 6px; cursor: pointer; margin-top: 15px; box-shadow: 0 4px 0 #b30077; font-size: 16px; }
+        #start-menu { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255, 230, 242, 0.65); backdrop-filter: blur(4px); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 300; text-align: center; }
+        #start-menu h1 { font-size: 64px; margin: 0; color: #ff00aa; font-weight: 900; text-shadow: 0 0 20px rgba(255,0,170,0.6); }
+        #start-menu p { font-size: 18px; margin: 10px 0 30px 0; color: #0088cc; font-weight: bold; text-transform: uppercase; }
+        #btn-start { background: #ff00aa; color: white; font-size: 20px; font-weight: bold; padding: 15px 40px; border: 3px solid white; border-radius: 10px; cursor: pointer; box-shadow: 0 4px 0 #990066; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+    <div id="start-menu">
+        <h1>NEON STRIKE</h1>
+        <p>Permainan Menembak dan Menghindari Rintangan</p>
+        <button id="btn-start" onclick="mulaiPermainan()">MULAI GAME 🎮</button>
+    </div>
+
+    <div id="ui">KILLS: <span id="score">0</span> <span id="hi">BEST: <span id="best">0</span></span></div>
+    <div id="speed-panel">
+        <button id="btn-fast" class="btn-speed" onclick="setSpeed(0.85)">CEPAT ⚡</button>
+        <button id="btn-slow" class="btn-speed" onclick="setSpeed(0.35)">PELAN 🐢</button>
+    </div>
+    <button id="btn-color" onclick="ubahWarnaTank()">GANTI TEMA TANK 🎨</button>
+    <div id="kontrol">🎮 A / D / Mouse | 🚀 SPASI / Klik Kiri</div>
+    <div id="over"><h2>GAME OVER</h2><button class="btn-main" onclick="resetGame()">MAIN LAGI</button></div>
+
+    <script>
+        const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffccff, 0.02);
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100); camera.position.set(0, 4, 8);
+        const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(window.innerWidth, window.innerHeight); document.body.appendChild(renderer.domElement);
+        
+        scene.add(new THREE.AmbientLight(0xfff0f5, 0.8));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(10, 20, 5); scene.add(sun);
+
+        const skyGeo = new THREE.SphereGeometry(60, 32, 15), skyMat = new THREE.MeshBasicMaterial({ side: THREE.BackSide });
+        skyMat.onBeforeCompile = (s) => {
+            s.vertexShader = `varying vec3 vPos;\n` + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvPos = (modelMatrix * vec4(position, 1.0)).xyz;`);
+            s.fragmentShader = `uniform vec3 tC; uniform vec3 bC; varying vec3 vPos;\n` + s.fragmentShader.replace('gl_FragColor = vec4( result, opacity );', `float h = normalize(vPos).y * 0.5 + 0.5; gl_FragColor = vec4(mix(bC, tC, h), 1.0);`);
+            s.uniforms.tC = { value: new THREE.Color(0xffe6f7) }; s.uniforms.bC = { value: new THREE.Color(0xffbbf2) };
+        };
+        scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+        const roadGroup = new THREE.Group(); scene.add(roadGroup);
+        const roadMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 }), lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const SEG_COUNT = 3, SEG_LEN = 40;
+
+        for(let i=0; i<SEG_COUNT; i++) {
+            const seg = new THREE.Group(); seg.position.z = -i * SEG_LEN;
+            const base = new THREE.Mesh(new THREE.PlaneGeometry(12, SEG_LEN), roadMat); base.rotation.x = -Math.PI / 2; base.position.y = -1.5;
+            const lG = new THREE.Mesh(new THREE.PlaneGeometry(0.15, SEG_LEN), lineMat); lG.rotation.x = -Math.PI/2; lG.position.set(-6, -1.48, 0);
+            const rG = lG.clone(); rG.position.x = 6; seg.add(base, lG, rG);
+            for(let j=0; j<8; j++) {
+                const mL = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 2.5), lineMat); mL.rotation.x = -Math.PI/2;
+                mL.position.set(0, -1.48, -(SEG_LEN/2) + (j * (SEG_LEN/8)) + 1.25); seg.add(mL);
+            }
+            roadGroup.add(seg);
+        }
+
+        const tank = new THREE.Group(); tank.position.set(0, -1.1, 0); scene.add(tank);
+        const blueMat = new THREE.MeshStandardMaterial({ color: 0x00ccff, roughness: 0.4 }),
+              whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }),
+              darkMat = new THREE.MeshStandardMaterial({ color: 0x222222 }),
+              wheelMat = new THREE.MeshStandardMaterial({ color: 0x00ccff, roughness: 0.5 }),
+              hullMat = new THREE.MeshStandardMaterial({ color: 0xff00aa, roughness: 0.4 }),
+              turretMat = hullMat;
+
+        tank.add(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.4, 2.3), hullMat));
+        const trackL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.48, 2.4), darkMat); trackL.position.set(-0.85, -0.1, 0); tank.add(trackL);
+        const trackR = trackL.clone(); trackR.position.x = 0.85; tank.add(trackR);
+
+        const wheels = [], wheelGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.25, 6); wheelGeo.rotateZ(Math.PI/2);
+        for(let z of [-0.8, -0.3, 0.3, 0.8]) {
+            const wL = new THREE.Mesh(wheelGeo, wheelMat); wL.position.set(-0.85, -0.15, z); tank.add(wL); wheels.push(wL);
+            const wR = new THREE.Mesh(wheelGeo, wheelMat); wR.position.set(0.85, -0.15, z); tank.add(wR); wheels.push(wR);
+        }
+
+        const turretGroup = new THREE.Group(); turretGroup.position.y = 0.35;
+        const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 0.35, 8), turretMat);
+        const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 6), blueMat); hatch.position.set(0.15, 0.18, 0.1);
+        const barrelGroup = new THREE.Group(); barrelGroup.position.set(0, 0, -0.35);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.4, 8), whiteMat); barrel.rotation.x = Math.PI/2; barrel.position.z = -0.7;
+        const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.15, 8), blueMat); muzzle.rotation.x = Math.PI/2; muzzle.position.z = -1.4;
+        barrelGroup.add(barrel, muzzle); turretGroup.add(turret, hatch, barrelGroup); tank.add(turretGroup);
+
+        const flash = new THREE.PointLight(0xffffff, 0, 5); flash.position.set(0, 0, -1.5); barrelGroup.add(flash);
+
+        const daftarWarna = [0xbd00ff, 0x00ccff, 0xff00aa, 0xffffff, 0x00ffcc, 0xff5500]; let indeksWarna = 0;
+        function ubahWarnaTank() { indeksWarna = (indeksWarna + 1) % daftarWarna.length; hullMat.color.setHex(daftarWarna[indeksWarna]); }
+
+        const soldiers = [], particles = [], keys = {}; let targetX = 0, score = 0, active = false, gameStarted = false, lasers = [];
+        let gameSpeed = 0.45, kemiringanLayar = 0, hiScore = localStorage.getItem('tank_hi') || 0; document.getElementById('best').innerText = hiScore;
+        const rPos = (s) => s.position.set((Math.floor(Math.random()*3)-1)*3, -1.1, -50 - Math.random()*30);
+        function setSpeed(value) { gameSpeed = value; }
+
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xffdbac }), neonMat = new THREE.MeshBasicMaterial({ color: 0xff00aa }), helmMat = neonMat;
+
+        for(let i=0; i<4; i++) {
+            const sG = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.55, 0.25), blueMat); body.position.y = 0.275;
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), skinMat); head.position.y = 0.65;
+            const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 10, 0, Math.PI*2, 0, Math.PI/2), helmMat); helmet.position.set(0, 0.67, 0);
+            const visor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.08), neonMat); visor.position.set(0, 0.65, 0.1);
+            const legL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.28, 0.14), darkMat); legL.position.set(-0.1, 0, 0);
+            const legR = legL.clone(); legR.position.x = 0.1;
+            const armL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.4, 0.1), skinMat); armL.position.set(-0.24, 0.35, 0);
+            const armR = armL.clone(); armR.position.x = 0.24;
+            sG.add(body, head, helmet, visor, legL, legR, armL, armR); rPos(sG); scene.add(sG); soldiers.push(sG);
+        }
+
+        function mulaiPermainan() {
+            ['start-menu', 'ui', 'speed-panel', 'btn-color', 'kontrol'].forEach(id => document.getElementById(id).style.display = id==='start-menu'?'none':(id==='speed-panel'?'flex':'block'));
+            active = gameStarted = true;
+        }
+
+        function resetGame() {
+            document.getElementById('over').style.display = 'none';
+            score = 0;
+            document.getElementById('score').innerText = score;
+            tank.position.x = targetX = 0;
+            kemiringanLayar = 0;
+            lasers.forEach(l => scene.remove(l)); lasers = [];
+            soldiers.forEach(s => rPos(s));
+            active = true;
+        }
+
+        window.addEventListener('keydown', (e) => { keys[e.key.toLowerCase()] = true; if(e.code === "Space" && active) fire(); });
+        window.addEventListener('keyup', (e) => keys[e.key.toLowerCase()] = false);
+        window.addEventListener('mousemove', (e) => { if(gameStarted) targetX = ((e.clientX / window.innerWidth) * 2 - 1) * 4; });
+        window.addEventListener('mousedown', (e) => { if(active && e.clientY > 100 && e.clientX > 220) fire(); });
+        window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+
+        function fire() {
+            const l = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.3, 6), new THREE.MeshBasicMaterial({ color: 0xff00aa }));
+            l.rotation.x = Math.PI/2; l.position.set(tank.position.x, tank.position.y + 0.35, tank.position.z - 1.8); scene.add(l); lasers.push(l);
+            flash.intensity = 4; setTimeout(() => flash.intensity = 0, 40);
+            barrelGroup.scale.set(1.3, 1.3, 0.8); barrelGroup.position.z = -0.2; setTimeout(() => { barrelGroup.position.z = -0.35; barrelGroup.scale.set(1, 1, 1); }, 60);
+        }
+
+        function spawnPart(x, y, z, col, count, speed, size, isDust=false) {
+            for(let i=0; i<count; i++) {
+                const m = new THREE.Mesh(new THREE.SphereGeometry(size, 4, 4), new THREE.MeshBasicMaterial({ color: col, transparent: true }));
+                m.position.set(x + (Math.random()-0.5)*0.3, y, z);
+                m.userData = { vx: (Math.random()-0.5)*speed, vy: (Math.random()*speed), vz: isDust ? 0.25 : (Math.random()-0.5)*speed, l: 1.0, dec: 0.03+Math.random()*0.03, isDust };
+                scene.add(m); particles.push(m);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            for(let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i]; p.position.x += p.userData.vx; p.position.y += p.userData.vy; p.position.z += p.userData.vz;
+                if(!p.userData.isDust) p.userData.vy -= 0.006; p.userData.l -= p.userData.dec; p.scale.setScalar(p.userData.l); p.material.opacity = p.userData.l;
+                if(p.userData.l <= 0) { scene.remove(p); particles.splice(i,1); }
+            }
+            if (!active) { renderer.render(scene, camera); return; }
+
+            let prevX = tank.position.x;
+            if (keys['arrowleft'] || keys['a']) tank.position.x -= 0.18;
+            else if (keys['arrowright'] || keys['d']) tank.position.x += 0.18;
+            else tank.position.x = THREE.MathUtils.lerp(tank.position.x, targetX, 0.12);
+            tank.position.x = Math.max(-4.2, Math.min(4.2, tank.position.x));
+
+            kemiringanLayar = THREE.MathUtils.lerp(kemiringanLayar, -(tank.position.x - prevX) * 0.4, 0.1);
+            wheels.forEach(w => w.rotation.x += gameSpeed * 0.3);
+            if(Math.random() < 0.25) spawnPart(tank.position.x + (Math.random() > 0.5 ? 0.7 : -0.7), -1.4, tank.position.z + 1, 0xffffff, 1, 0.02, 0.08, true);
+
+            roadGroup.children.forEach(seg => { seg.position.z += gameSpeed; if (seg.position.z > SEG_LEN) seg.position.z -= SEG_LEN * SEG_COUNT; });
+
+            soldiers.forEach(s => {
+                s.position.z += gameSpeed; let t = performance.now() * 0.022 * gameSpeed;
+                s.children[4].rotation.x = Math.sin(t) * 0.6; s.children[5].rotation.x = -Math.sin(t) * 0.6;
+                s.children[6].rotation.x = -Math.sin(t) * 0.5; s.children[7].rotation.x = Math.sin(t) * 0.5;
+                if (s.position.z > 6) rPos(s);
+                if (tank.position.distanceTo(s.position) < 1.5) { 
+                    active = false; document.getElementById('over').style.display = 'block'; 
+                    if(score > hiScore) { hiScore = score; localStorage.setItem('tank_hi', score); document.getElementById('best').innerText = hiScore; }
+                }
+            });
+
+            for (let i = lasers.length - 1; i >= 0; i--) {
+                const l = lasers[i]; l.position.z -= 1.3;
+                if (l.position.z < -55) { scene.remove(l); lasers.splice(i, 1); continue; }
+                for(let j=0; j<soldiers.length; j++){
+                    const s = soldiers[j];
+                    if (l.position.distanceTo(s.position) < 1.6) {
+                        score++; document.getElementById('score').innerText = score;
+                        spawnPart(s.position.x, s.position.y + 0.3, s.position.z, 0xff00aa, 8, 0.15, 0.12);
+                        spawnPart(s.position.x, s.position.y + 0.3, s.position.z, 0xffffff, 6, 0.1, 0.08);
+                        scene.remove(l); lasers.splice(i, 1); rPos(s); break;
+                    }
+                }
+            }
+
+            camera.position.x = THREE.MathUtils.lerp(camera.position.x, tank.position.x * 0.4, 0.06);
+            camera.lookAt(tank.position.x * 0.3, -0.2, tank.position.z - 3.5);
+            camera.rotation.z = kemiringanLayar; renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
